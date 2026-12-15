@@ -1,0 +1,608 @@
+% =============================================================================
+% Laporan Fisika Terapan
+% Analisis Pengosongan Air pada Tangki Berdasarkan Hukum Torricelli
+% Kompilasi: pdfLaTeX (bawaan Overleaf). File utama: main.tex
+% Angka hasil analisis dibaca dari data/results_table.tex (dibuat analisis.py)
+% =============================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[indonesian]{babel}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage{listings}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage[nocompress]{cite}
+\usepackage[hidelinks]{hyperref}
+\usepackage{siunitx}
+
+\sisetup{
+  output-decimal-marker = {,},
+  group-separator       = {\,},
+  per-mode              = symbol,
+  range-phrase          = {\text{--}}
+}
+
+% Angka hasil analisis (dibuat otomatis oleh analisis.py)
+\input{data/results_table.tex}
+
+% Angka perbandingan MATLAB (dibuat analisis.m). Nilai cadangan "--" dipakai
+% bila analisis.m belum dijalankan; makro ditimpa oleh data/matlab_compare.tex.
+\newcommand{\mlTe}{--}\newcommand{\mlEulerErr}{--}\newcommand{\mlRKErr}{--}
+\newcommand{\mlVolErr}{--}\newcommand{\mlOrderE}{--}\newcommand{\mlOrderR}{--}
+\newcommand{\mlDiffEuler}{--}\newcommand{\mlDiffRK}{--}\newcommand{\mlDiffTe}{--}
+\newcommand{\mlDiffValid}{--}
+\IfFileExists{data/matlab_compare.tex}{\input{data/matlab_compare.tex}}{}
+
+% Gaya listing kode
+\definecolor{kode-komentar}{HTML}{4B7F3F}
+\definecolor{kode-kunci}{HTML}{1B4F9C}
+\definecolor{kode-latar}{HTML}{F6F6F6}
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\color{kode-kunci}\bfseries,
+  commentstyle=\color{kode-komentar}\itshape,
+  stringstyle=\color{red!60!black},
+  backgroundcolor=\color{kode-latar},
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  numbersep=6pt,
+  frame=single,
+  rulecolor=\color{gray!50},
+  breaklines=true,
+  breakatwhitespace=false,
+  tabsize=4,
+  showstringspaces=false,
+  columns=fullflexible,
+  keepspaces=true
+}
+
+\newcommand{\dd}{\mathrm{d}}
+\newcommand{\Cd}{C_d}
+
+\title{\large\bfseries Analisis Pengosongan Air pada Tangki Berdasarkan Hukum Torricelli}
+\author{Maulana Rizqi Ramadhani \quad NRP 2042261078\\
+        Rakha Alauddin Arifin \quad NRP 2042261122\\[2pt]
+        Departemen Teknik Instrumentasi, Institut Teknologi Sepuluh Nopember\\[2pt]
+        Mata Kuliah: Fisika Terapan}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+% -----------------------------------------------------------------------------
+\begin{abstract}
+\noindent
+Laporan ini mempelajari pengosongan tangki silinder terbuka berisi air melalui
+lubang tepi tajam di dasar tangki. Aliran dimodelkan dengan persamaan Bernoulli
+dan kontinuitas (Hukum Torricelli) sehingga menghasilkan persamaan diferensial
+biasa orde satu, $A\,\dd h/\dd t = -\Cd\, a\sqrt{2gh}$, yang memiliki solusi
+analitik. Persamaan tersebut diselesaikan secara numerik dengan Python
+menggunakan metode Euler eksplisit dan Runge--Kutta orde empat (RK4), dan
+hasilnya digambarkan dengan Gnuplot. Untuk tangki berdiameter \SI{0,5}{m} yang
+terisi setinggi \SI{1}{m}, lubang berdiameter \SI{1}{cm} mengosongkan tangki
+dalam sekitar \resTe\,s (\resTeMin\ menit). Variasi diameter lubang
+(0,5; 1; 2~cm) dan tinggi awal (0,5; 1; 1,5~m) menunjukkan bahwa waktu
+pengosongan berskala $d^{-2}$ dan $h_0^{1/2}$. RK4 menghasilkan galat
+\resRKErr\,m terhadap solusi analitik, Euler konvergen dengan orde teramati
+\resOrderE, dan neraca volume tertutup dengan galat \resVolErr\,\%.
+Perbandingan dengan persamaan Bernoulli lengkap menunjukkan bahwa asumsi
+Torricelli $A \gg a$ menimbulkan galat lebih dari 1\,\% hanya jika
+$d/D > \resRatioOnePct$. Rantai pengukuran dengan transmiter tekanan hidrostatik
+dan sensor level ultrasonik diusulkan, dengan perkiraan ketidakpastian
+koefisien debit sekitar 1\,\%. Seluruh analisis diulang di MATLAB dan
+dibandingkan dengan hasil Python untuk memeriksa konsistensi kedua implementasi.
+\end{abstract}
+
+% -----------------------------------------------------------------------------
+\section{Pendahuluan}
+Pengosongan tangki melalui lubang kecil adalah salah satu aliran paling
+sederhana dan paling umum dalam teknik proses: tangki harian, bejana dosis
+bahan kimia, menara air, dan rig pengendalian level di laboratorium semuanya
+berperilaku demikian. Kecepatan keluar fluida pertama kali dihubungkan dengan
+kedalaman cairan oleh Torricelli, dan hukum ini merupakan akibat langsung dari
+persamaan Bernoulli \cite{saleta2005,dalessio2021}. Karena persamaan pengaturnya
+hanya satu persamaan diferensial dengan solusi analitik yang diketahui, kasus
+ini sering dipakai sebagai contoh klasik persamaan diferensial biasa
+\cite{driver1998}, sekaligus sebagai dasar perancangan sistem pengosongan
+tangki dalam praktik rekayasa \cite{joye2003}. Dalam praktik, laju keluaran
+nyata dikoreksi dengan koefisien debit yang bergantung pada bentuk lubang
+\cite{wadhwa2022}, dan variasinya telah dikaji untuk wadah yang bocor
+\cite{blasone2015} maupun untuk percobaan botol sederhana
+\cite{pavesi2019}. Pengosongan bejana oleh gravitasi juga lazim dipakai dalam
+pembelajaran fisika \cite{williams2021,ivanov2014}, dan penyelesaiannya
+secara numerik telah menjadi bagian dari pemodelan komputer di laboratorium
+operasi teknik \cite{keffer2001}.
+
+\subsection{Kasus dan pertanyaan terukur}
+Kasus yang dikaji adalah tangki silinder tegak (diameter $D=\SI{0,5}{m}$) yang
+terbuka ke atmosfer, awalnya terisi air setinggi $h_0$, dan dikosongkan melalui
+lubang bundar tepi tajam berdiameter $d$ di dasarnya. Pertanyaan terukur yang
+dijawab:
+\begin{enumerate}[label=\arabic*.,leftmargin=*]
+  \item Berapa lama tangki kosong untuk $d=0{,}5$; 1; 2~cm pada $h_0=\SI{1}{m}$,
+        dan untuk $h_0=0{,}5$; 1; 1,5~m pada $d=\SI{1}{cm}$?
+  \item Bagaimana debit $Q(t)$ dan waktu pengosongan bergantung pada $d$ dan
+        $h_0$, dan apakah tren tersebut sesuai dengan skala analitiknya?
+  \item Seberapa akurat solusi Euler dan RK4, dan bagaimana galatnya bergantung
+        pada langkah waktu $\Delta t$?
+  \item Pada rasio $d/D$ berapa penyederhanaan $A\gg a$ pada Hukum Torricelli
+        tidak lagi dapat diterima?
+  \item Sensor apa yang dapat mengukur $h(t)$ dan $Q(t)$, dan berapa resolusi
+        serta ketidakpastian yang dapat diharapkan?
+\end{enumerate}
+
+\subsection{Sumber dan asal parameter}
+Teori mengikuti rujukan pada Daftar Pustaka \cite{saleta2005,joye2003}. Metode
+numerik yang dipakai adalah Euler eksplisit dan RK4 klasik, seperti pada
+pemodelan komputer untuk pengosongan tangki \cite{keffer2001}. Asal setiap
+parameter tercantum pada Tabel~\ref{tab:param}.
+
+\begin{table}[htbp]
+\centering
+\caption{Parameter analisis dan asalnya.}
+\label{tab:param}
+\begin{tabular}{@{}llll@{}}
+\toprule
+Simbol & Nilai & Satuan & Asal\\
+\midrule
+$g$     & 9,81                 & m/s$^2$ & gravitasi standar\\
+$D$     & 0,50                 & m       & nilai rancangan (tangki skala laboratorium)\\
+$d$     & 0,5; 1,0; 2,0        & cm      & nilai rancangan; kasus dasar 1,0 cm\\
+$h_0$   & 0,5; 1,0; 1,5        & m       & nilai rancangan; kasus dasar 1,0 m\\
+$\Cd$   & 0,60                 & --      & lubang tepi tajam, nilai tipikal \cite{joye2003,wadhwa2022}\\
+$\rho$  & 998                  & kg/m$^3$& air pada \SI{20}{\celsius}\\
+$\nu$   & $1{,}0\times10^{-6}$ & m$^2$/s & air pada \SI{20}{\celsius}\\
+$\Delta t$ & 1                 & s       & dipilih; konvergensi diuji pada Sub-bab~\ref{sec:galat}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% -----------------------------------------------------------------------------
+\section{Landasan Teori}
+\subsection{Model fisis dan asumsi}
+Gambar~\ref{fig:skema} menunjukkan sistem yang ditinjau. Model mengasumsikan:
+(i) fluida tak termampatkan dan tak kental sepanjang garis arus dari permukaan
+bebas (1) ke pancaran (2); (ii) aliran kuasi-tunak, yaitu $\partial v/\partial t$
+diabaikan karena permukaan bebas bergerak lambat; (iii) tekanan atmosfer di
+kedua titik; (iv) $A\gg a$; (v) efek viskos dan kontraksi digabung dalam
+koefisien debit konstan $\Cd$.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[>=stealth, scale=1.0]
+  % tangki
+  \draw[thick] (0,0) -- (0,4.4);
+  \draw[thick] (3,0) -- (3,4.4);
+  \draw[thick] (0,0) -- (1.25,0);
+  \draw[thick] (1.75,0) -- (3,0);
+  % air
+  \fill[blue!15] (0.02,0.02) rectangle (2.98,3.4);
+  \draw[blue!60!black,thick] (0,3.4) -- (3,3.4);
+  \node[left, font=\small] at (-0.1,3.4) {permukaan bebas (1)};
+  % pancaran
+  \fill[blue!25] (1.25,0) rectangle (1.75,-0.7);
+  \draw[blue!60!black] (1.25,0) -- (1.25,-0.7);
+  \draw[blue!60!black] (1.75,0) -- (1.75,-0.7);
+  \node[font=\small] at (1.5,-1.0) {$v_2$, pancaran (2)};
+  % dimensi h
+  \draw[<->] (3.5,0) -- (3.5,3.4);
+  \node[right, font=\small] at (3.5,1.7) {$h(t)$};
+  % dimensi D
+  \draw[<->] (0,4.8) -- (3,4.8);
+  \node[above, font=\small] at (1.5,4.8) {$D$ (luas $A$)};
+  % dimensi d
+  \draw[<->] (1.25,-1.45) -- (1.75,-1.45);
+  \node[below, font=\small] at (1.5,-1.45) {lubang $d$ (luas $a$)};
+  % v1
+  \draw[->,thick] (1.5,3.1) -- (1.5,2.4);
+  \node[right, font=\small] at (1.5,2.75) {$v_1$};
+  % sumbu z
+  \draw[->] (-1.2,0) -- (-1.2,1.0);
+  \node[left, font=\small] at (-1.2,0.5) {$z$};
+  \draw[dashed,gray] (-1.3,0) -- (0,0);
+\end{tikzpicture}
+\caption{Skema tangki yang dikosongkan. Sumbu $z$ mengarah ke atas dengan
+$z=0$ di lubang.}
+\label{fig:skema}
+\end{figure}
+
+\subsection{Penurunan persamaan}
+Persamaan Bernoulli antara titik 1 dan 2, dengan $z_1=h$, $z_2=0$, dan
+$p_1=p_2=p_\mathrm{atm}$, memberikan
+\begin{equation}
+  \tfrac{1}{2}v_1^2 + g h = \tfrac{1}{2}v_2^2 .
+  \label{eq:bernoulli}
+\end{equation}
+Kontinuitas untuk pancaran ideal adalah $A v_1 = a v_2$, sehingga
+\begin{equation}
+  v_2 = \sqrt{\frac{2gh}{1-(a/A)^2}}
+  \;\xrightarrow{\;A\gg a\;}\;
+  v_2 = \sqrt{2gh}\quad\text{(Torricelli)}.
+  \label{eq:torricelli}
+\end{equation}
+Debit nyata dikoreksi dengan koefisien debit $\Cd = C_c C_v$ (koefisien
+kontraksi $\times$ koefisien kecepatan): $Q = \Cd\, a\sqrt{2gh}$. Kekekalan
+massa untuk tangki, $A\,\dd h/\dd t = -Q$, menghasilkan
+\begin{equation}
+  \frac{\dd h}{\dd t} = -k\sqrt{h},
+  \qquad
+  k = \Cd\frac{a}{A}\sqrt{2g} = \Cd\left(\frac{d}{D}\right)^{2}\sqrt{2g}.
+  \label{eq:ode}
+\end{equation}
+Satuan: $[k]=\mathrm{m^{1/2}/s}$, sehingga $[\dd h/\dd t]=\mathrm{m/s}$ sesuai
+yang diharapkan. Dengan pemisahan variabel,
+$\int h^{-1/2}\,\dd h = -k\int \dd t$, diperoleh
+\begin{equation}
+  h(t) = \left(\sqrt{h_0} - \frac{k}{2}\,t\right)^{2},
+  \quad 0\le t\le t_e,
+  \qquad
+  t_e = \frac{2\sqrt{h_0}}{k}
+      = \frac{A}{\Cd\, a}\sqrt{\frac{2h_0}{g}} .
+  \label{eq:analitik}
+\end{equation}
+Dua konsekuensi diuji pada bagian hasil: $t_e\propto d^{-2}$ dan
+$t_e\propto\sqrt{h_0}$, serta tinggi air pada separuh waktu pengosongan adalah
+$h(t_e/2)=h_0/4$.
+
+\subsection{Domain keberlakuan}
+Persamaan~\eqref{eq:ode} berlaku selama: bilangan Reynolds pancaran,
+$\mathrm{Re}=v_2 d/\nu$, cukup tinggi sehingga $\Cd$ kira-kira konstan (pada
+kasus dasar $\mathrm{Re}\approx 4\times10^{4}$ saat $t=0$ dan masih
+$\approx 4\times10^{3}$ pada $h=\SI{1}{cm}$); $d/D$ kecil (diuji pada
+Sub-bab~\ref{sec:valid}); gerak permukaan bebas lambat (kuasi-tunak); dan tidak
+terbentuk pusaran yang menyedot udara di dekat lubang pada akhir pengosongan.
+Persamaan diferensialnya sendiri tidak Lipschitz di $h=0$ karena $\sqrt{h}$
+memiliki kemiringan tak hingga di titik itu, yang memengaruhi akurasi numerik
+mendekati $t_e$.
+
+% -----------------------------------------------------------------------------
+\section{Metodologi}
+\subsection{Metode numerik}
+Persamaan~\eqref{eq:ode} diintegrasikan dengan langkah waktu $\Delta t$
+menggunakan Euler eksplisit (orde satu),
+$h_{n+1}=h_n+\Delta t\, f(h_n)$, dan RK4 klasik (orde empat),
+$h_{n+1}=h_n+\frac{\Delta t}{6}(k_1+2k_2+2k_3+k_4)$, dengan
+$f(h)=-k\sqrt{h}$ dan $h$ dibatasi agar tidak negatif. Tangki dianggap kosong
+bila $h=0$.
+
+\subsection{Alur kerja dan keterulangan}
+\texttt{analisis.py} (Lampiran~A) menghitung solusi analitik dan numerik, lalu
+menulis berkas teks \texttt{.dat} di folder \texttt{data/} beserta
+\texttt{results\_table.tex}. \texttt{plot.gp} membaca berkas tersebut dan menulis
+tujuh gambar PDF vektor ke folder \texttt{figures/}. Semua parameter
+didefinisikan di bagian atas skrip atau sebagai argumen baris perintah;
+prosedur lengkap ada di \texttt{README.md}. \texttt{analisis.m}
+(Lampiran~C) mengulang seluruh perhitungan di MATLAB, menulis berkas
+\texttt{data/matlab\_*.dat}, lalu membandingkannya dengan keluaran Python.
+
+\subsection{Rencana verifikasi}
+Empat pemeriksaan independen digunakan: (1) perbandingan dengan solusi analitik
+Pers.~\eqref{eq:analitik}; (2) neraca volume
+$\int_0^{t_e}Q\,\dd t = A h_0$ yang dihitung dari solusi RK4; (3) studi
+konvergensi galat terhadap $\Delta t$ pada $t=t_e/2$; (4) perbandingan Hukum
+Torricelli dengan ekspresi Bernoulli lengkap pada Pers.~\eqref{eq:torricelli}
+untuk mencari batas $A\gg a$. Selain itu, skala $t_e\propto d^{-2}$ dan
+$t_e\propto\sqrt{h_0}$ diperiksa pada grid parameter $3\times3$, dan seluruh
+perhitungan diimplementasikan ulang di MATLAB sebagai pemeriksaan silang
+terhadap implementasi Python (Sub-bab~\ref{sec:matlab}).
+
+% -----------------------------------------------------------------------------
+\section{Hasil dan Pembahasan}
+\subsection{Kasus dasar}
+Untuk $D=\SI{0,5}{m}$, $d=\SI{1}{cm}$, $h_0=\SI{1}{m}$, dan $\Cd=0{,}6$
+diperoleh $k=\resK\ \mathrm{m^{1/2}/s}$ dan $t_e=\resTe$~s
+(\resTeMin\ menit). Kecepatan pancaran awal adalah \resV~m/s dan debit awal
+\resQ~mL/s. Gambar~\ref{fig:dasar} menunjukkan bahwa kurva numerik hampir tidak
+dapat dibedakan dari kurva analitik; tinggi air menurun secara parabolik, dan
+debit menurun sebanding $\sqrt{h}$ sehingga pengosongan cepat di awal dan lambat
+di akhir.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/fig1_baseline.pdf}
+\caption{Tinggi air terhadap waktu untuk kasus dasar: solusi analitik (garis),
+Euler (lingkaran), dan RK4 (persegi), $\Delta t=\SI{1}{s}$.}
+\label{fig:dasar}
+\end{figure}
+
+\subsection{Verifikasi dan analisis galat}\label{sec:galat}
+\paragraph{Perbandingan analitik.}
+Pada $0\le t\le 0{,}9\,t_e$ galat mutlak maksimum adalah \resEulerErr~mm untuk
+Euler dan \resRKErr~m untuk RK4 (Gambar~\ref{fig:galat}); galat RK4 berada pada
+presisi mesin karena $\sqrt{h}$ mulus selama $h$ jauh dari nol. Kedua galat naik
+tajam saat $h\to0$ karena kemiringan tak hingga $\sqrt{h}$; ini sifat model,
+bukan kesalahan pemrograman. Galat Euler sekitar \resEulerErr~mm lebih kecil
+daripada resolusi sensor level tipikal (Bab~\ref{sec:instr}), sehingga
+$\Delta t=\SI{1}{s}$ memadai untuk keperluan rekayasa.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/fig2_error.pdf}
+\caption{Galat mutlak Euler dan RK4 terhadap solusi analitik (skala logaritmik;
+nilai pada presisi mesin digambar pada batas bawah sumbu).}
+\label{fig:galat}
+\end{figure}
+
+\paragraph{Neraca volume.}
+Volume yang keluar melalui lubang, yang diintegralkan dari debit RK4, hanya
+berbeda \resVolErr\,\% dari volume awal air $A h_0$, dan $h$ menurun monoton
+tanpa menjadi negatif.
+
+\paragraph{Konvergensi.}
+Gambar~\ref{fig:konv} menunjukkan galat pada $t=t_e/2$ terhadap $\Delta t$.
+Kemiringan hasil \emph{fit} adalah \resOrderE\ untuk Euler dan \resOrderR\ untuk
+RK4, yang mengonfirmasi konvergensi orde satu dan orde empat. RK4 mencapai
+galat pembulatan untuk $\Delta t\lesssim\SI{2}{s}$, sehingga langkah yang lebih
+kecil tidak memberi manfaat tambahan.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/fig5_convergence.pdf}
+\caption{Konvergensi Euler dan RK4. Garis putus-putus menunjukkan kemiringan
+ideal 1 dan 4.}
+\label{fig:konv}
+\end{figure}
+
+\subsection{Pengaruh diameter lubang}
+Gambar~\ref{fig:vard} membandingkan $d=0{,}5$; 1; dan 2~cm. Menggandakan $d$
+melipatempatkan luas lubang sehingga debit awal juga naik empat kali (sekitar
+52, 209, dan 835~mL/s), dan waktu pengosongan turun empat kali, sesuai
+$t_e\propto d^{-2}$ (7525, 1881, dan 470~s pada Tabel~\ref{tab:grid}). Volume
+tangki sama pada semua kasus, sehingga debit yang lebih besar hanya
+mengosongkannya lebih cepat.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/fig3_vary_d.pdf}
+\caption{Tinggi air (kiri) dan debit (kanan) untuk tiga diameter lubang.}
+\label{fig:vard}
+\end{figure}
+
+\subsection{Pengaruh tinggi awal}
+Gambar~\ref{fig:varh} menunjukkan $h_0=0{,}5$; 1; dan 1,5~m pada
+$d=\SI{1}{cm}$. Tinggi awal yang lebih besar memberi debit awal yang lebih besar
+($Q_0\propto\sqrt{h_0}$) tetapi waktu pengosongan lebih lama, karena volume
+bertambah sebanding $h_0$ sedangkan debit hanya sebanding $\sqrt{h_0}$,
+sehingga $t_e\propto\sqrt{h_0}$. Misalnya
+$t_e(\SI{1,5}{m})/t_e(\SI{0,5}{m}) = 2304/1330 = 1{,}73\approx\sqrt{3}$.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/fig4_vary_h0.pdf}
+\caption{Tinggi air (kiri) dan debit (kanan) untuk tiga tinggi awal.}
+\label{fig:varh}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{Waktu pengosongan analitik pada grid parameter $3\times3$ dan galat
+mutlak RK4 pada $t=t_e/2$.}
+\label{tab:grid}
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+$d$ (cm) & $h_0$ (m) & $t_e$ (s) & $t_e$ (menit) & Galat RK4 (m)\\
+\midrule
+\gridrows
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/fig7_tempty.pdf}
+\caption{Waktu pengosongan terhadap diameter lubang untuk tiga tinggi awal
+(sumbu log--log); kemiringan $-2$ mengonfirmasi $t_e\propto d^{-2}$.}
+\label{fig:tempty}
+\end{figure}
+
+\subsection{Keabsahan hampiran Torricelli}\label{sec:valid}
+Gambar~\ref{fig:valid} membandingkan waktu pengosongan dari Hukum Torricelli
+dengan ekspresi Bernoulli lengkap pada Pers.~\eqref{eq:torricelli}. Selisih
+relatifnya adalah $1/\sqrt{1-(d/D)^4}-1$. Selisih ini dapat diabaikan pada
+kasus dasar ($d/D=0{,}02$, selisih $\sim10^{-5}\,\%$), baru melebihi 1\,\% untuk
+$d/D>\resRatioOnePct$ (di sini $d>\SI{19}{cm}$), dan naik hingga sekitar
+70\,\% pada $d/D=0{,}9$. Jadi, untuk lubang yang dipakai dalam studi ini,
+asumsi $A\gg a$ sangat baik. Batasan lain yang tidak ditangkap analisis ini
+adalah ketergantungan $\Cd$ pada bilangan Reynolds, inersia tak-tunak untuk
+perubahan level yang cepat, pembentukan pusaran pada akhir pengosongan, serta
+efek rugi-rugi dan tegangan permukaan untuk lubang yang sangat kecil
+\cite{saleta2005,joye2003}; pembandingan dengan pengukuran $t_e$ diperlukan
+untuk menentukan $\Cd$ yang sebenarnya.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/fig6_validity.pdf}
+\caption{Selisih relatif waktu pengosongan antara Hukum Torricelli dan ekspresi
+Bernoulli/kontinuitas lengkap terhadap $d/D$.}
+\label{fig:valid}
+\end{figure}
+
+\subsection{Perbandingan dengan analisis MATLAB}\label{sec:matlab}
+Untuk memeriksa bahwa hasil tidak bergantung pada bahasa pemrograman,
+\texttt{analisis.m} (Lampiran~C) mengimplementasikan ulang model yang sama
+secara independen: solusi analitik, Euler, RK4, studi konvergensi, grid
+$3\times3$, dan perbandingan Torricelli--Bernoulli. Skrip membaca berkas
+\texttt{.dat} keluaran Python dan menghitung selisih maksimum titik demi titik.
+Tabel~\ref{tab:matlab} merangkum hasilnya dan Gambar~\ref{fig:matlab}
+menampilkan kurva tinggi air serta selisihnya.
+
+\begin{table}[htbp]
+\centering
+\caption{Perbandingan hasil Python dan MATLAB untuk kasus dasar
+($\Delta t=\SI{1}{s}$).}
+\label{tab:matlab}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Besaran & Python & MATLAB & Selisih maks.\\
+\midrule
+$t_e$ (s)                          & \resTe       & \mlTe       & \mlDiffTe\\
+Galat maks.\ Euler (mm)            & \resEulerErr & \mlEulerErr & \mlDiffEuler\\
+Galat maks.\ RK4 (m)               & \resRKErr    & \mlRKErr    & \mlDiffRK\\
+Orde konvergensi Euler             & \resOrderE   & \mlOrderE   & --\\
+Orde konvergensi RK4               & \resOrderR   & \mlOrderR   & --\\
+Galat neraca volume (\%)           & \resVolErr   & \mlVolErr   & --\\
+Selisih Torricelli--Bernoulli (\%) & --           & --          & \mlDiffValid\\
+\bottomrule
+\end{tabular}
+
+\smallskip
+\footnotesize Kolom selisih untuk $t_e$ adalah selisih maksimum pada seluruh
+grid $3\times3$ (s); untuk Euler dan RK4 adalah $\max|h_\mathrm{MATLAB}-h_\mathrm{Python}|$
+(m) pada seluruh titik waktu. Tanda ``--'' berarti belum ada data:
+jalankan \texttt{analisis.m} lalu kompilasi ulang.
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\IfFileExists{figures/fig8_matlab_vs_python.pdf}%
+{\includegraphics[width=\linewidth]{figures/fig8_matlab_vs_python.pdf}}%
+{\fbox{\parbox{0.9\linewidth}{\centering\small Gambar belum dibuat.
+Jalankan \texttt{analisis.m} untuk menghasilkan
+\texttt{figures/fig8\_matlab\_vs\_python.pdf}.}}}
+\caption{Tinggi air hasil MATLAB dengan titik RK4 Python (kiri) dan selisih
+mutlak MATLAB terhadap Python (kanan, skala logaritmik).}
+\label{fig:matlab}
+\end{figure}
+
+Kedua implementasi memakai persamaan, langkah waktu, dan pembatas $h\ge0$ yang
+sama, sehingga hasilnya harus identik. Selisih yang terukur hanya berasal dari
+pembulatan: berkas \texttt{.dat} Python disimpan dengan sembilan angka
+signifikan (format \texttt{\%.8e}), sehingga selisih tinggi air bernilai
+sekitar $10^{-10}$\,m dan selisih $t_e$ sekitar $10^{-6}$\,s, bukan sekitar
+$10^{-16}$ (presisi mesin). Selisih sekecil itu jauh di bawah resolusi sensor
+level ($\approx\SI{1}{mm}$), sehingga kedua implementasi dinyatakan konsisten.
+Selisih yang jauh lebih besar akan menandakan perbedaan parameter atau
+kesalahan implementasi.
+
+% -----------------------------------------------------------------------------
+\section{Aspek Instrumentasi}\label{sec:instr}
+\paragraph{Rantai pengukuran.}
+Level $h(t)$ dapat diukur dengan transmiter tekanan diferensial (hidrostatik)
+di dasar tangki, $p=\rho g h$, diikuti sinyal \SIrange{4}{20}{mA}, ADC, dan
+pencatat data. Pada $h=\SI{1}{m}$ tekanannya sekitar \SI{9,8}{kPa}; transmiter
+dengan rentang \SI{10}{kPa} dan akurasi 0,1\,\% skala penuh memiliki resolusi
+$\Delta h=\Delta p/(\rho g)\approx\SI{1}{mm}$. Sensor level ultrasonik tanpa
+kontak (tipikal $\pm\SI{1}{mm}$) adalah alternatif yang tidak memerlukan
+lubang tekanan, tetapi dipengaruhi suhu (kecepatan suara), busa, dan
+turbulensi. Debit dapat diperoleh dengan menurunkan $h(t)$,
+$Q=-A\,\dd h/\dd t$ (yang memperkuat derau dan memerlukan penyaringan), atau
+diukur langsung dengan \emph{flowmeter} berdiameter kecil (misalnya turbin atau
+elektromagnetik) di sisi keluar, yang rentangnya harus mencakup
+$\approx\SIrange{50}{800}{mL/s}$ untuk lubang yang dikaji.
+
+\paragraph{Ketidakpastian $\Cd$.}
+Dengan menata ulang Pers.~\eqref{eq:analitik},
+$\Cd = (D/d)^2\sqrt{2h_0/g}\,/\,t_e$, dan menggabungkan ketidakpastian yang
+saling bebas,
+\begin{equation}
+  \frac{u(\Cd)}{\Cd}\approx
+  \sqrt{\left(2\frac{u(D)}{D}\right)^{2}
+       +\left(2\frac{u(d)}{d}\right)^{2}
+       +\left(\frac{1}{2}\frac{u(h_0)}{h_0}\right)^{2}
+       +\left(\frac{u(t_e)}{t_e}\right)^{2}} .
+  \label{eq:ucd}
+\end{equation}
+Dengan $u(D)=\SI{1}{mm}$, $u(d)=\SI{0,05}{mm}$, $u(h_0)=\SI{1}{mm}$, dan
+$u(t_e)=\SI{1}{s}$ untuk kasus dasar, suku-sukunya adalah 0,4\,\%, 1,0\,\%,
+0,05\,\%, dan 0,05\,\%, sehingga $u(\Cd)/\Cd\approx 1{,}1\,\%$. Diameter
+lubang paling dominan, sehingga harus diukur dengan mikrometer atau
+\emph{pin gauge}. \textbf{Batasan:} bias $\Cd$ akibat ketajaman tepi dan gerigi
+lubang, zona mati sensor level di dekat kondisi kosong (saat perilaku
+$\sqrt{h}$ paling curam), serta kebutuhan agar resolusi sensor jauh lebih kecil
+daripada perubahan $h$ dalam satu periode cuplik (misalnya
+$\approx\SI{1,1}{mm/s}$ di awal untuk kasus dasar).
+
+% -----------------------------------------------------------------------------
+\section{Kesimpulan}
+\begin{itemize}[leftmargin=*]
+  \item Tangki kasus dasar (diameter \SI{0,5}{m}, $h_0=\SI{1}{m}$,
+        $d=\SI{1}{cm}$) kosong dalam \resTe\ s (\resTeMin\ menit);
+        $t_e\propto d^{-2}h_0^{1/2}$ terkonfirmasi pada grid $3\times3$.
+  \item RK4 sesuai dengan solusi analitik hingga \resRKErr\,m dan konvergen
+        pada orde empat; Euler konvergen pada orde satu dengan galat maksimum
+        \resEulerErr~mm pada $\Delta t=\SI{1}{s}$. Neraca volume tertutup
+        dengan galat \resVolErr\,\%.
+  \item Implementasi MATLAB (\texttt{analisis.m}) dan Python memberi hasil yang
+        sama; selisih maksimum tinggi air RK4 adalah \mlDiffRK~m
+        (Tabel~\ref{tab:matlab}).
+  \item Hampiran Torricelli menimbulkan galat $t_e$ kurang dari 1\,\% untuk
+        $d/D<\resRatioOnePct$; penyimpangan nyata akan didominasi oleh $\Cd$,
+        yang harus dikalibrasi secara eksperimen.
+  \item Sensor level hidrostatik atau ultrasonik dengan resolusi
+        $\approx\SI{1}{mm}$ sudah memadai, dan koefisien debit dapat ditentukan
+        dengan ketidakpastian sekitar 1\,\% bila diameter lubang diukur dengan
+        teliti.
+\end{itemize}
+\noindent\textbf{Rekomendasi.} Gunakan RK4 dengan $\Delta t\le\SI{2}{s}$ atau
+solusi analitik untuk perancangan; tambahkan kalibrasi eksperimen $\Cd$ pada
+beberapa tinggi tekan; perluas model dengan $\Cd$ yang bergantung pada bilangan
+Reynolds atau tangki non-silinder $A(h)$.
+
+% -----------------------------------------------------------------------------
+% Daftar pustaka format IEEE, diurutkan menurut kemunculan sitasi pertama.
+\begin{thebibliography}{10}
+\bibitem{saleta2005}
+M.~E. Saleta, D.~Tobia, and S.~Gil, ``Experimental study of Bernoulli's
+equation with losses,'' \emph{Am. J. Phys.}, vol.~73, no.~7, pp.~598--602,
+Jul. 2005.
+
+\bibitem{dalessio2021}
+S.~D'Alessio, ``Torricelli's law revisited,'' \emph{Eur. J. Phys.}, vol.~42,
+no.~6, Art.~no.~065808, 2021.
+
+\bibitem{driver1998}
+R.~D. Driver, ``Torricelli's law---An ideal example of an elementary ODE,''
+\emph{Am. Math. Monthly}, vol.~105, pp.~453--455, 1998.
+
+\bibitem{joye2003}
+D.~D. Joye and B.~C. Barrett, ``The tank drainage problem revisited: Do these
+equations actually work?'' \emph{Can. J. Chem. Eng.}, vol.~81, no.~5,
+pp.~1052--1057, Oct. 2003.
+
+\bibitem{wadhwa2022}
+A.~Wadhwa, ``Study of coefficient of discharge through orifices,''
+\emph{Eur. J. Phys.}, vol.~43, no.~1, Art.~no.~015702, 2022.
+
+\bibitem{blasone2015}
+M.~Blasone, F.~Dell'Anno, R.~De~Luca, O.~Faella, O.~Fiore, and A.~Saggese,
+``Discharge time of a cylindrical leaking bucket,'' \emph{Eur. J. Phys.},
+vol.~36, no.~3, Art.~no.~035017, 2015.
+
+\bibitem{pavesi2019}
+L.~Pavesi, ``Investigating Torricelli's law (and more) with a 19th-century
+bottle,'' \emph{Phys. Teach.}, vol.~57, pp.~106--108, 2019.
+
+\bibitem{williams2021}
+H.~Williams, ``Vessel drainage under the influence of gravity,''
+\emph{Phys. Teach.}, vol.~59, pp.~629--631, 2021.
+
+\bibitem{ivanov2014}
+D.~Ivanov, S.~Nikolov, and H.~Petrova, ``Testing Bernoulli's law,''
+\emph{Phys. Educ.}, vol.~49, p.~436, 2014.
+
+\bibitem{keffer2001}
+D.~J. Keffer, ``Computer modeling in the undergraduate unit operations
+laboratory,'' \emph{Chem. Eng. Educ.}, vol.~35, pp.~116--119, 2001.
+\end{thebibliography}
+
+% -----------------------------------------------------------------------------
+\appendix
+\section{Kode Python (\texttt{analisis.py})}
+\lstinputlisting[language=Python]{analisis.py}
+
+\section{Skrip Gnuplot (\texttt{plot.gp})}
+\lstinputlisting[language=Gnuplot]{plot.gp}
+
+\section{Kode MATLAB (\texttt{analisis.m})}
+\lstinputlisting[language=Matlab]{analisis.m}
+
+\end{document}

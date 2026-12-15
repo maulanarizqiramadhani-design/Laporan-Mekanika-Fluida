@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Analisis Visual Pengosongan Tangki (Torricelli)</title>
+<meta name="claude:search" content="Analisis interaktif tangki air silinder yang dikosongkan lewat lubang kecil di dasar sesuai Hukum Torricelli. Pengguna mengubah diameter tangki, tinggi awal, diameter lubang, dan koefisien debit, lalu melihat muka air turun, pancaran air, bak penampung, dan grafik tinggi terhadap waktu. Mirip animasi pelajaran fisika mekanika fluida.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{
+  box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+  --bg:#f3f6f8;--panel:#ffffff;--ink:#14232e;--muted:#566874;--line:#c9d5dc;
+  --water:#2a8fd0;--water2:#7cc4ee;--steel:#6b7d88;--ground:#cfd8dc;--accent:#d9480f;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0f1a21;--panel:#16252f;--ink:#e6eef3;--muted:#9bb0bc;--line:#2c4150;
+  --water:#2f9be0;--water2:#6fb9e8;--steel:#8aa0ac;--ground:#26373f;--accent:#ff8a4c;color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#0f1a21;--panel:#16252f;--ink:#e6eef3;--muted:#9bb0bc;--line:#2c4150;
+  --water:#2f9be0;--water2:#6fb9e8;--steel:#8aa0ac;--ground:#26373f;--accent:#ff8a4c;color-scheme:dark;}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*,*:before,*:after{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI",system-ui,-apple-system,Arial,sans-serif;line-height:1.5}
+.wrap{max-width:1040px;margin:0 auto;padding:18px 14px 28px}
+h1{font-size:1.35rem;margin:0 0 2px}
+.sub{color:var(--muted);margin:0 0 14px;font-size:.92rem}
+.grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:14px}
+@media(max-width:820px){.grid{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
+canvas{width:100%;height:auto;display:block}
+.ctl label{display:flex;justify-content:space-between;font-size:.88rem;margin-top:10px}
+.ctl output{font-variant-numeric:tabular-nums;color:var(--muted)}
+input[type=range]{width:100%;accent-color:var(--water)}
+.btns{display:flex;gap:8px;margin-top:14px}
+button{flex:1;padding:9px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;cursor:pointer}
+button.primary{background:var(--water);border-color:var(--water);color:#fff}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.pre{flex-wrap:wrap;margin-top:0;margin-bottom:4px}.pre button{flex:1 1 30%;padding:6px 6px;font-size:.8rem}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.stat{border:1px solid var(--line);border-radius:8px;padding:7px 9px}
+.stat small{display:block;color:var(--muted);font-size:.76rem}
+.stat b{font-size:1.02rem;font-variant-numeric:tabular-nums}
+.note{color:var(--muted);font-size:.8rem;margin-top:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Analisis visual pengosongan tangki (Hukum Torricelli)</h1>
+  <p class="sub">Air keluar dari lubang kecil di dasar tangki. Kecepatan pancaran v = √(2gh), jadi makin rendah muka air, makin lemah pancarannya. Tombol kasus di kanan memuat parameter yang dibahas di laporan.</p>
+  <div class="grid">
+    <div class="card">
+      <canvas id="tank" width="640" height="480" aria-label="Tampak samping tangki yang sedang mengosongkan air"></canvas>
+      <canvas id="plot" width="640" height="150" aria-label="Grafik tinggi air terhadap waktu" style="margin-top:8px"></canvas>
+      <canvas id="plotQ" width="640" height="150" aria-label="Grafik debit terhadap waktu" style="margin-top:8px"></canvas>
+    </div>
+    <div class="card ctl">
+      <div class="btns pre">
+        <button data-d="1" data-h="1">Kasus dasar</button>
+        <button data-d="0.5" data-h="1">d = 0,5 cm</button>
+        <button data-d="2" data-h="1">d = 2 cm</button>
+        <button data-d="1" data-h="0.5">h₀ = 0,5 m</button>
+        <button data-d="1" data-h="1.5">h₀ = 1,5 m</button>
+      </div>
+      <div class="btns">
+        <button id="play" class="primary">Jeda</button>
+        <button id="reset">Ulangi</button>
+      </div>
+      <label>Diameter tangki D <output id="oD"></output></label>
+      <input id="D" type="range" min="0.2" max="1" step="0.05" value="0.5">
+      <label>Tinggi awal air h₀ <output id="oH"></output></label>
+      <input id="H" type="range" min="0.3" max="1.8" step="0.1" value="1">
+      <label>Diameter lubang d <output id="od"></output></label>
+      <input id="d" type="range" min="0.5" max="3" step="0.1" value="1">
+      <label>Koefisien debit Cd <output id="oC"></output></label>
+      <input id="C" type="range" min="0.5" max="1" step="0.01" value="0.6">
+      <label>Kecepatan animasi <output id="oS"></output></label>
+      <input id="S" type="range" min="1" max="300" step="1" value="60">
+      <label>Langkah waktu Δt (Euler dan RK4) <output id="oT"></output></label>
+      <input id="T" type="range" min="1" max="300" step="1" value="1">
+      <div class="stats">
+        <div class="stat"><small>Waktu</small><b id="sT">0:00</b></div>
+        <div class="stat"><small>Tinggi air h</small><b id="sH"></b></div>
+        <div class="stat"><small>Kecepatan pancaran v</small><b id="sV"></b></div>
+        <div class="stat"><small>Debit Q</small><b id="sQ"></b></div>
+        <div class="stat"><small>Air tertampung</small><b id="sW"></b></div>
+        <div class="stat"><small>Waktu kosong total t<sub>e</sub></small><b id="sE"></b></div>
+        <div class="stat"><small>Galat Euler</small><b id="sEu"></b></div>
+        <div class="stat"><small>Galat RK4</small><b id="sRk"></b></div>
+        <div class="stat"><small>Bilangan Reynolds Re = vd/ν</small><b id="sRe"></b></div>
+        <div class="stat"><small>Rasio d/D</small><b id="sDD"></b></div>
+        <div class="stat"><small>Torricelli vs Bernoulli lengkap</small><b id="sBr"></b></div>
+        <div class="stat"><small>h pada t<sub>e</sub>/2 (= h₀/4)</small><b id="sH2"></b></div>
+      </div>
+      <p class="note">Biru = analitik, oranye putus-putus = Euler, hijau titik-titik = RK4, keduanya dengan Δt yang sama. Nilai awal Δt = 1 s sama dengan laporan; perbesar Δt untuk melihat Euler menyimpang. Memakai solusi analitik h(t) = (√h₀ − kt/2)², dengan k = Cd (a/A) √(2g), g = 9,81 m/s². Debit Q = Cd a √(2gh) (mL/s), ν = 1,0×10⁻⁶ m²/s, dan selisih Bernoulli = 1/√(1−(d/D)⁴) − 1 (Pers. 2 laporan). Sama dengan model pada analisis.py dan analisis.m.</p>
+    </div>
+  </div>
+</div>
+<script>
+(function(){
+var G=9.81,$=function(i){return document.getElementById(i)};
+var cv=$('tank'),cx=cv.getContext('2d'),pv=$('plot'),px=pv.getContext('2d'),qv=$('plotQ'),qx=qv.getContext('2d');
+var P={D:.5,H:1,d:.01,C:.6,S:60,T:1},EU=[],RK=[],t=0,playing=true,last=null,tE=1;
+function css(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()}
+function fmt(n,u,dg){return n.toFixed(dg).replace('.',',')+' '+u}
+function mmss(s){s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+('0'+s%60).slice(-2)}
+function kk(){var A=Math.PI*P.D*P.D/4,a=Math.PI*P.d*P.d/4;return P.C*(a/A)*Math.sqrt(2*G)}
+function hAt(s){var r=Math.sqrt(P.H)-.5*kk()*s;return r>0?r*r:0}
+function build(){var k=kk(),n=Math.ceil(tE*1.3/P.T)+3,e=P.H,r=P.H,f=function(h){return -k*Math.sqrt(Math.max(h,0))};EU=[e];RK=[r];for(var i=0;i<n;i++){e=Math.max(e+P.T*f(e),0);var k1=f(r),k2=f(r+P.T*k1/2),k3=f(r+P.T*k2/2),k4=f(r+P.T*k3);r=Math.max(r+P.T*(k1+2*k2+2*k3+k4)/6,0);EU.push(e);RK.push(r)}}
+function num(a,s){var x=s/P.T,i=Math.floor(x);if(i>=a.length-1)return a[a.length-1];var f=x-i;return a[i]*(1-f)+a[i+1]*f}
+function read(){
+  P.D=+$('D').value;P.H=+$('H').value;P.d=+$('d').value/100;P.C=+$('C').value;P.S=+$('S').value;P.T=+$('T').value;
+  $('oD').textContent=fmt(P.D,'m',2);$('oH').textContent=fmt(P.H,'m',1);
+  $('od').textContent=fmt(P.d*100,'cm',1);$('oC').textContent=fmt(P.C,'',2).trim();$('oS').textContent=P.S+'×';$('oT').textContent=P.T+' s';
+  tE=2*Math.sqrt(P.H)/kk();build();$('sE').textContent=Math.round(tE)+' s ('+(tE/60).toFixed(1).replace('.',',')+' menit)';
+  var rr=P.d/P.D;$('sDD').textContent=fmt(rr,'',3).trim();$('sBr').textContent=fmt(100*(1/Math.sqrt(1-Math.pow(rr,4))-1),'%',6);$('sH2').textContent=fmt(P.H/4,'m',3);
+}
+['D','H','d','C','S','T'].forEach(function(i){$(i).addEventListener('input',function(){var s=(i!=='S'&&i!=='T');read();if(s){t=0}})});
+Array.prototype.forEach.call(document.querySelectorAll('.pre button'),function(b){b.onclick=function(){$('D').value=.5;$('C').value=.6;$('T').value=1;$('d').value=b.getAttribute('data-d');$('H').value=b.getAttribute('data-h');read();t=0;last=null}});
+$('play').onclick=function(){playing=!playing;this.textContent=playing?'Jeda':'Lanjut';if(playing)last=null};
+$('reset').onclick=function(){t=0;last=null};
+var ps=190,gy=440,standH=.2*ps;
+function draw(){
+  var w=cv.width,h=cv.height,wc=css('--water'),w2=css('--water2'),st=css('--steel'),gr=css('--ground'),ink=css('--ink'),mu=css('--muted');
+  cx.clearRect(0,0,w,h);
+  var hh=hAt(t),tw=P.D*ps,x0=70,x1=x0+tw,floorY=gy-standH,topY=floorY-2*ps;
+  // ground
+  cx.fillStyle=gr;cx.fillRect(0,gy,w,h-gy);
+  // stand
+  cx.fillStyle=st;cx.fillRect(x0-8,floorY,6,standH);cx.fillRect(x1+2,floorY,6,standH);
+  // basin
+  var bx=x1+10,bw=w-bx-14,bh=70,by=gy-bh;
+  var frac=P.H>0?(P.H-hh)/P.H:0,wl=bh*.92*frac;
+  cx.fillStyle=wc;cx.globalAlpha=.85;cx.fillRect(bx+3,gy-wl,bw-6,wl);cx.globalAlpha=1;
+  cx.strokeStyle=st;cx.lineWidth=3;cx.beginPath();cx.moveTo(bx,by);cx.lineTo(bx,gy);cx.lineTo(bx+bw,gy);cx.lineTo(bx+bw,by);cx.stroke();
+  // water in tank
+  var wy=floorY-hh*ps;
+  if(hh>0){
+    var g=cx.createLinearGradient(0,wy,0,floorY);g.addColorStop(0,w2);g.addColorStop(1,wc);
+    cx.fillStyle=g;cx.fillRect(x0,wy,tw,floorY-wy);
+    cx.strokeStyle=w2;cx.lineWidth=2;cx.beginPath();
+    for(var i=0;i<=tw;i+=4){var yy=wy+Math.sin(i*.12+performance.now()/260)*1.2;i?cx.lineTo(x0+i,yy):cx.moveTo(x0,yy)}
+    cx.stroke();
+  }
+  // jet
+  var yh=standH-3; // hole height above ground (px)
+  if(hh>0.0005){
+    var Hm=hh,y0m=yh/ps,xl=2*Math.sqrt(Hm*y0m),ox=x1,oy=gy-yh,n=40;
+    cx.strokeStyle=wc;cx.lineWidth=Math.max(1.5,P.d*ps*3);cx.setLineDash([9,5]);cx.lineDashOffset=-performance.now()/25;
+    cx.beginPath();
+    for(var j=0;j<=n;j++){var xm=xl*j/n,ym=xm*xm/(4*Hm);j?cx.lineTo(ox+xm*ps,oy+ym*ps):cx.moveTo(ox,oy)}
+    cx.stroke();cx.setLineDash([]);
+  }
+  // tank walls
+  cx.strokeStyle=st;cx.lineWidth=4;cx.lineJoin='round';
+  cx.beginPath();cx.moveTo(x0,topY);cx.lineTo(x0,floorY);cx.lineTo(x1,floorY);cx.lineTo(x1,topY);cx.stroke();
+  cx.fillStyle=gr;cx.fillRect(x1-3,floorY-5,8,5); // hole mark
+  cx.fillStyle=css('--accent');cx.fillRect(x1-2,floorY-4,4,3);
+  // height ruler
+  cx.strokeStyle=mu;cx.fillStyle=mu;cx.lineWidth=1;cx.font='11px sans-serif';
+  for(var m=0;m<=2;m+=.5){var ry=floorY-m*ps;cx.beginPath();cx.moveTo(x0-14,ry);cx.lineTo(x0-6,ry);cx.stroke();cx.fillText(String(m).replace('.',',')+' m',x0-52,ry+4)}
+  // h marker
+  if(hh>0){cx.strokeStyle=css('--accent');cx.setLineDash([3,3]);cx.beginPath();cx.moveTo(x0,wy);cx.lineTo(x1+14,wy);cx.stroke();cx.setLineDash([]);
+    cx.fillStyle=css('--accent');cx.fillText('h = '+hh.toFixed(2).replace('.',',')+' m',x1+18,wy+4)}
+  var hE=num(EU,t),hR=num(RK,t);
+  cx.lineWidth=2;cx.setLineDash([7,4]);cx.strokeStyle='#f08c00';cx.beginPath();cx.moveTo(x0,floorY-hE*ps);cx.lineTo(x1,floorY-hE*ps);cx.stroke();
+  cx.setLineDash([2,4]);cx.strokeStyle='#37b24d';cx.beginPath();cx.moveTo(x0,floorY-hR*ps);cx.lineTo(x1,floorY-hR*ps);cx.stroke();cx.setLineDash([]);
+  cx.font='12px sans-serif';cx.fillStyle='#f08c00';cx.fillText('Euler',w-150,22);cx.fillStyle='#37b24d';cx.fillText('RK4',w-100,22);cx.fillStyle=wc;cx.fillText('Analitik',w-60,22);
+  cx.fillStyle=ink;cx.font='12px sans-serif';cx.fillText('Bak penampung',bx+6,by-6);
+  // plot
+  var pw=pv.width,ph=pv.height,L=44,R=10,T=10,B=26;
+  px.clearRect(0,0,pw,ph);
+  px.strokeStyle=css('--line');px.lineWidth=1;px.strokeRect(L,T,pw-L-R,ph-T-B);
+  px.fillStyle=mu;px.font='11px sans-serif';
+  px.fillText('t (menit)',pw-R-52,ph-6);px.fillText('h (m)',4,T+10);
+  px.fillText('0',L-10,ph-B+14);px.fillText((tE/60).toFixed(1).replace('.',','),pw-R-18,ph-B+14);
+  px.fillText(P.H.toFixed(1).replace('.',','),6,T+24);
+  px.strokeStyle=wc;px.lineWidth=2;px.beginPath();
+  for(var q=0;q<=100;q++){var s=tE*q/100,X=L+(pw-L-R)*q/100,Y=T+(ph-T-B)*(1-hAt(s)/P.H);q?px.lineTo(X,Y):px.moveTo(X,Y)}
+  px.stroke();
+  px.lineWidth=2;px.setLineDash([7,4]);px.strokeStyle='#f08c00';px.beginPath();
+  for(var q2=0;q2<=100;q2++){var s2=tE*q2/100,X2=L+(pw-L-R)*q2/100,Y2=T+(ph-T-B)*(1-num(EU,s2)/P.H);q2?px.lineTo(X2,Y2):px.moveTo(X2,Y2)}
+  px.stroke();px.setLineDash([2,4]);px.strokeStyle='#37b24d';px.beginPath();
+  for(var q3=0;q3<=100;q3++){var s3=tE*q3/100,X3=L+(pw-L-R)*q3/100,Y3=T+(ph-T-B)*(1-num(RK,s3)/P.H);q3?px.lineTo(X3,Y3):px.moveTo(X3,Y3)}
+  px.stroke();px.setLineDash([]);
+  var cxp=L+(pw-L-R)*Math.min(t/tE,1),cyp=T+(ph-T-B)*(1-hh/P.H);
+  px.fillStyle=css('--accent');px.beginPath();px.arc(cxp,cyp,4.5,0,6.283);px.fill();
+  // stats
+  var v=Math.sqrt(2*G*hh),Q=P.C*Math.PI*P.d*P.d/4*v,A=Math.PI*P.D*P.D/4;
+  $('sT').textContent=mmss(t);$('sEu').textContent=fmt(Math.abs(hE-hh)*1000,'mm',2);$('sRk').textContent=fmt(Math.abs(hR-hh)*1000,'mm',3);$('sH').textContent=fmt(hh,'m',3);
+  $('sV').textContent=fmt(v,'m/s',2);$('sQ').textContent=fmt(Q*1e6,'mL/s',1);
+  $('sW').textContent=fmt(A*(P.H-hh)*1000,'L',1);$('sRe').textContent=Math.round(v*P.d/1e-6).toLocaleString('id-ID');
+  // plot Q(t)
+  var Q0=P.C*Math.PI*P.d*P.d/4*Math.sqrt(2*G*P.H)*1e6;
+  qx.clearRect(0,0,pw,ph);qx.strokeStyle=css('--line');qx.lineWidth=1;qx.strokeRect(L,T,pw-L-R,ph-T-B);
+  qx.fillStyle=mu;qx.font='11px sans-serif';qx.fillText('t (menit)',pw-R-52,ph-6);qx.fillText('Q (mL/s)',4,T+10);
+  qx.fillText('0',L-10,ph-B+14);qx.fillText((tE/60).toFixed(1).replace('.',','),pw-R-18,ph-B+14);qx.fillText(Q0.toFixed(0).replace('.',','),6,T+24);
+  qx.strokeStyle=wc;qx.lineWidth=2;qx.beginPath();qx.moveTo(L,T);qx.lineTo(pw-R,ph-B);qx.stroke();
+  qx.fillStyle=css('--accent');qx.beginPath();qx.arc(cxp,T+(ph-T-B)*(1-Math.sqrt(hh/P.H)),4.5,0,6.283);qx.fill();
+}
+function loop(ts){
+  if(playing){if(last!==null){t=Math.min(t+(ts-last)/1000*P.S,tE)}last=ts}
+  draw();requestAnimationFrame(loop);
+}
+read();requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
